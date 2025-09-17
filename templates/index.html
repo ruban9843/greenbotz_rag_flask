@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>GreenBotz RAG</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    .loader {
+      border: 3px solid #f3f3f3;
+      border-radius: 50%;
+      border-top: 3px solid #3498db;
+      width: 20px;
+      height: 20px;
+      animation: spin 1s linear infinite;
+      display: inline-block;
+      margin-right: 8px;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    .chat-message-user {
+      background-color: #3b82f6;
+      color: white;
+      border-radius: 18px 18px 0 18px;
+      padding: 10px 16px;
+      max-width: 80%;
+      margin-left: auto;
+      word-wrap: break-word;
+    }
+    
+    .chat-message-bot {
+      background-color: #e5e7eb;
+      color: #1f2937;
+      border-radius: 18px 18px 18px 0;
+      padding: 10px 16px;
+      max-width: 80%;
+      margin-right: auto;
+      word-wrap: break-word;
+    }
+    
+    .source-tag {
+      display: inline-block;
+      background-color: #9ca3af;
+      color: white;
+      border-radius: 12px;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      margin-right: 4px;
+      margin-top: 4px;
+    }
+    
+    .doc-card {
+      transition: all 0.2s ease;
+    }
+    
+    .doc-card.selected {
+      border-color: #3b82f6;
+      background-color: #eff6ff;
+    }
+    
+    /* Smooth transitions */
+    .transition-height {
+      transition: max-height 0.3s ease-in-out;
+      overflow: hidden;
+    }
+    
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    
+    ::-webkit-scrollbar-track {
+      background: #f1f1f1;
+    }
+    
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    
+    /* Improve message display and scrolling */
+    #messages {
+      max-height: 70vh;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      padding-right: 0.5rem;
+    }
+    
+    /* Add scroll button style */
+    .scroll-bottom-btn {
+      position: absolute;
+      right: 20px;
+      bottom: 80px;
+      background-color: rgba(59, 130, 246, 0.8);
+      color: white;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      z-index: 10;
+      transition: all 0.2s ease;
+    }
+    
+    .scroll-bottom-btn:hover {
+      background-color: rgba(37, 99, 235, 1);
+    }
+    
+    /* Better message spacing */
+    .chat-message-user, .chat-message-bot {
+      margin-bottom: 0;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50 flex flex-col">
+  <!-- TOP NAVBAR -->
+  <nav class="bg-gray-800 text-white p-3 shadow-md flex items-center justify-between">
+    <div class="flex items-center">
+      <button id="sidebarToggle" class="mr-3 p-1">
+        <i class="fas fa-bars"></i>
+      </button>
+      <span class="font-semibold text-xl">GreenBotz RAG</span>
+    </div>
+    <div class="flex items-center space-x-3">
+      <span id="username" class="hidden md:inline">User</span>
+      <a href="/logout" class="hover:bg-gray-700 px-3 py-1 rounded">Logout</a>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT AREA -->
+  <div class="flex flex-1 overflow-hidden">
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar" class="w-72 bg-white border-r border-gray-200 shadow-lg flex flex-col transition-all duration-300 transform -translate-x-full md:translate-x-0">
+      <!-- Tabs for Documents and Chats -->
+      <div class="flex border-b">
+        <button id="chatsTabBtn" class="flex-1 py-3 font-medium border-b-2 border-blue-500">
+          Chats
+        </button>
+        <button id="docsTabBtn" class="flex-1 py-3 font-medium text-gray-500 hover:text-gray-800">
+          Documents
+        </button>
+      </div>
+      
+      <!-- Chats Tab Content -->
+      <div id="chatsTabContent" class="flex flex-col flex-1">
+        <div class="p-3 border-b">
+          <button id="newChatBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded flex items-center justify-center">
+            <i class="fas fa-plus mr-2"></i> New Chat
+          </button>
+        </div>
+        <ul id="chatList" class="overflow-y-auto flex-1 p-2 space-y-1"></ul>
+      </div>
+      
+      <!-- Documents Tab Content -->
+      <div id="docsTabContent" class="hidden flex flex-col flex-1">
+        <div class="p-3 border-b space-y-2">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="font-medium">Upload Documents</h3>
+            <span id="docCount" class="text-xs bg-gray-200 rounded-full px-2 py-0.5">0</span>
+          </div>
+          <input type="file" id="fileInput" multiple class="w-full text-sm" />
+          <textarea id="urlInput" rows="2" class="w-full text-sm px-2 py-1 rounded border border-gray-300" placeholder="Paste URLs (one per line)"></textarea>
+          <button id="uploadBtn" class="w-full bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded text-sm flex items-center justify-center">
+            <i class="fas fa-upload mr-2"></i> Upload
+          </button>
+          <div id="uploadStatus" class="text-xs text-gray-500 h-4"></div>
+        </div>
+        
+        <div class="flex-1 overflow-y-auto p-2">
+          <div id="documentList" class="space-y-2"></div>
+        </div>
+      </div>
+      
+    </aside>
+
+    <!-- MAIN CHAT AREA -->
+    <main class="flex-1 flex flex-col bg-gray-50 overflow-hidden relative">
+      <header id="chatHeader" class="px-4 py-3 bg-white border-b flex items-center justify-between">
+        <div class="font-medium text-lg">Select or create a chat</div>
+        <div id="chatActions" class="hidden space-x-2">
+          <button id="chatDocsBtn" title="Select Documents for This Chat" class="p-1 rounded hover:bg-gray-100">
+            <i class="fas fa-file-alt"></i>
+          </button>
+          <button id="renameChatBtn" title="Rename Chat" class="p-1 rounded hover:bg-gray-100">
+            <i class="fas fa-edit"></i>
+          </button>
+          <button id="deleteChatBtn" title="Delete Chat" class="p-1 rounded hover:bg-gray-100 text-red-500">
+            <i class="fas fa-trash"></i>
+          </button>
+        </div>
+      </header>
+
+      <div id="messages" class="flex-1 overflow-y-auto p-4 space-y-0"></div>
+      
+      <div id="scrollBottomBtn" class="scroll-bottom-btn hidden">
+        <i class="fas fa-arrow-down"></i>
+      </div>
+
+      <div class="p-3 bg-white border-t">
+        <div class="flex space-x-2">
+          <input id="messageInput" type="text" placeholder="Type your message…" disabled
+                 class="flex-1 px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <button id="sendBtn" disabled class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg flex items-center">
+            <span>Send</span>
+            <i class="fas fa-paper-plane ml-2"></i>
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Document Selection Modal -->
+  <div id="docSelectionModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+    <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-2xl max-h-[80vh] flex flex-col">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-semibold">Select Documents for Chat</h3>
+        <button id="closeDocModal" class="text-gray-500 hover:text-gray-700">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+      
+      <div class="flex mb-4 space-x-2">
+        <button id="selectAllDocs" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-md text-sm">Select All</button>
+        <button id="deselectAllDocs" class="px-3 py-1 bg-gray-100 text-gray-800 rounded-md text-sm">Deselect All</button>
+      </div>
+      
+      <div id="modalDocsList" class="overflow-y-auto flex-1 space-y-2"></div>
+      
+      <div class="mt-6 flex justify-end">
+        <button id="applyDocSelection" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md">
+          Apply Selection
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Modal -->
+  <div id="renameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+    <div class="bg-white rounded-lg p-6 w-80">
+      <h3 class="text-lg font-semibold mb-4">Rename Chat</h3>
+      <input id="renameInput" type="text" class="w-full border px-3 py-2 rounded mb-4" />
+      <div class="flex gap-2 justify-end">
+        <button id="renameCancel" class="px-3 py-1 rounded bg-gray-200">Cancel</button>
+        <button id="renameConfirm" class="px-3 py-1 rounded bg-blue-600 text-white">Rename</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INLINE JAVASCRIPT -->
+  <script>
+    // DOM Elements
+    const el = id => document.getElementById(id);
+    const chatList = el('chatList');
+    const messagesBox = el('messages');
+    const messageInput = el('messageInput');
+    const sendBtn = el('sendBtn');
+    const newChatBtn = el('newChatBtn');
+    const fileInput = el('fileInput');
+    const urlInput = el('urlInput');
+    const uploadBtn = el('uploadBtn');
+    const uploadStatus = el('uploadStatus');
+    const chatHeader = el('chatHeader');
+    const chatActions = el('chatActions');
+    const sidebar = el('sidebar');
+    const sidebarToggle = el('sidebarToggle');
+    const chatsTabBtn = el('chatsTabBtn');
+    const docsTabBtn = el('docsTabBtn');
+    const chatsTabContent = el('chatsTabContent');
+    const docsTabContent = el('docsTabContent');
+    const documentList = el('documentList');
+    const docCount = el('docCount');
+    const username = el('username');
+    
+    // Modals
+    const renameModal = el('renameModal');
+    const renameInput = el('renameInput');
+    const renameCancel = el('renameCancel');
+    const renameConfirm = el('renameConfirm');
+    const docSelectionModal = el('docSelectionModal');
+    const closeDocModal = el('closeDocModal');
+    const modalDocsList = el('modalDocsList');
+    const selectAllDocs = el('selectAllDocs');
+    const deselectAllDocs = el('deselectAllDocs');
+    const applyDocSelection = el('applyDocSelection');
+    const chatDocsBtn = el('chatDocsBtn');
+    const renameChatBtn = el('renameChatBtn');
+    const deleteChatBtn = el('deleteChatBtn');
+    
+    // State variables
+    let activeChatId = null;
+    let renameChatId = null;
+    let documents = [];
+    let selectedDocsForChat = [];
+
+    // API Helper
+    async function api(method, endpoint, body=null){
+      const res = await fetch(endpoint, {
+        method,
+        headers: body ? {'Content-Type':'application/json'} : {},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) {
+        throw new Error(`API error: ${res.status}`);
+      }
+      return res.json();
+    }
+    
+    // Initialize
+    function initialize() {
+      refreshChatList();
+      loadDocuments();
+      
+      // Set user info
+      fetch('/api/user-info')
+        .then(res => res.ok ? res.json() : {username: 'User'})
+        .then(data => {
+          username.textContent = data.username || 'User';
+        });
+        
+      // Ensure message container has fixed height and proper scroll behavior
+      messagesBox.style.maxHeight = '70vh';
+      messagesBox.style.overflowY = 'auto';
+    }
+    
+    // Chat List Management
+    async function refreshChatList(){
+      try {
+        const chats = await api('GET','/api/chats');
+        chatList.innerHTML = '';
+        chats.forEach(c => {
+          const li = document.createElement('li');
+          li.className = `flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer hover:bg-gray-100 ${c.id === activeChatId ? 'bg-gray-100' : ''}`;
+          li.dataset.id = c.id;
+          
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = c.name;
+          nameSpan.className = 'flex-1 truncate';
+          nameSpan.onclick = () => openChat(c.id);
+          
+          const actions = document.createElement('div');
+          actions.className = 'flex space-x-1';
+          
+          // Rename button
+          const renameBtn = document.createElement('button');
+          renameBtn.className = 'text-xs p-1 text-gray-500 hover:text-blue-600';
+          renameBtn.innerHTML = '<i class="fas fa-edit"></i>';
+          renameBtn.title = 'Rename';
+          renameBtn.onclick = (e) => {
+            e.stopPropagation();
+            renameChatId = c.id;
+            renameInput.value = c.name;
+            renameModal.classList.remove('hidden');
+            renameInput.focus();
+          };
+          
+          // Delete button
+          const deleteBtn = document.createElement('button');
+          deleteBtn.className = 'text-xs p-1 text-gray-500 hover:text-red-600';
+          deleteBtn.innerHTML = '<i class="fas fa-trash"></i>';
+          deleteBtn.title = 'Delete';
+          deleteBtn.onclick = async (e) => {
+            e.stopPropagation();
+            if (confirm('Are you sure you want to delete this chat?')) {
+              try {
+                await api('DELETE', `/api/chats/${c.id}`);
+                if (c.id === activeChatId) {
+                  activeChatId = null;
+                  chatHeader.innerHTML = '<div class="font-medium text-lg">Select or create a chat</div>';
+                  chatActions.classList.add('hidden');
+                  messagesBox.innerHTML = '';
+                  messageInput.disabled = true;
+                  sendBtn.disabled = true;
+                }
+                refreshChatList();
+              } catch (err) {
+                console.error('Failed to delete chat:', err);
+              }
+            }
+          };
+          
+          actions.appendChild(renameBtn);
+          actions.appendChild(deleteBtn);
+          
+          li.appendChild(nameSpan);
+          li.appendChild(actions);
+          chatList.appendChild(li);
+        });
+      } catch (err) {
+        console.error('Failed to load chats:', err);
+        showToast('Failed to load chats', 'error');
+      }
+    }
+    
+    // Document Management
+    async function loadDocuments() {
+      try {
+        documents = await api('GET', '/api/documents');
+        renderDocuments();
+        docCount.textContent = documents.length;
+      } catch (err) {
+        console.error('Failed to load documents:', err);
+      }
+    }
+    
+    function renderDocuments() {
+      documentList.innerHTML = '';
+      
+      if (documents.length === 0) {
+        documentList.innerHTML = '<div class="text-center py-4 text-gray-500">No documents found. Upload some files or add URLs.</div>';
+        return;
+      }
+      
+      documents.forEach(doc => {
+        const docEl = document.createElement('div');
+        docEl.className = `doc-card p-3 border rounded-lg ${doc.selected ? 'selected' : ''}`;
+        docEl.dataset.id = doc.id;
+        
+        const docHeader = document.createElement('div');
+        docHeader.className = 'flex items-center justify-between';
+        
+        const docTitle = document.createElement('div');
+        docTitle.className = 'font-medium truncate';
+        docTitle.textContent = doc.name;
+        
+        const docType = document.createElement('span');
+        docType.className = `ml-2 text-xs px-2 py-0.5 rounded-full ${
+          doc.type === 'url' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+        }`;
+        docType.textContent = doc.type;
+        
+        const controls = document.createElement('div');
+        controls.className = 'flex space-x-1';
+        
+        const toggleBtn = document.createElement('button');
+        toggleBtn.className = `p-1 rounded ${doc.selected ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'}`;
+        toggleBtn.innerHTML = doc.selected ? '<i class="fas fa-toggle-on"></i>' : '<i class="fas fa-toggle-off"></i>';
+        toggleBtn.title = doc.selected ? 'Deselect' : 'Select';
+        toggleBtn.onclick = async () => {
+          try {
+            await api('PUT', `/api/documents/${doc.id}`, {
+              selected: !doc.selected
+            });
+            doc.selected = !doc.selected;
+            renderDocuments();
+          } catch (err) {
+            console.error('Failed to update document:', err);
+          }
+        };
+        
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'p-1 rounded bg-red-100 text-red-600';
+        deleteBtn.innerHTML = '<i class="fas fa-trash"></i>';
+        deleteBtn.title = 'Delete';
+        deleteBtn.onclick = async () => {
+          if (confirm('Delete this document? This action cannot be undone.')) {
+            try {
+              await api('DELETE', `/api/documents/${doc.id}`);
+              loadDocuments();
+            } catch (err) {
+              console.error('Failed to delete document:', err);
+            }
+          }
+        };
+        
+        controls.appendChild(toggleBtn);
+        controls.appendChild(deleteBtn);
+        
+        docHeader.appendChild(docTitle);
+        docHeader.appendChild(docType);
+        
+        const docFooter = document.createElement('div');
+        docFooter.className = 'flex items-center justify-between mt-2 text-xs text-gray-500';
+        
+        const dateAdded = document.createElement('span');
+        dateAdded.textContent = new Date(doc.date_added).toLocaleDateString();
+        
+        docFooter.appendChild(dateAdded);
+        docFooter.appendChild(controls);
+        
+        docEl.appendChild(docHeader);
+        docEl.appendChild(docFooter);
+        documentList.appendChild(docEl);
+      });
+    }
+    
+    // Modal for document selection in a chat
+    function openDocSelectionModal() {
+      if (!activeChatId) return;
+      
+      modalDocsList.innerHTML = '';
+      
+      // Only show available documents
+      if (documents.length === 0) {
+        modalDocsList.innerHTML = '<div class="text-center py-4 text-gray-500">No documents found. Please upload documents first.</div>';
+      }
+      
+      documents.forEach(doc => {
+        const isSelected = selectedDocsForChat.includes(doc.id);
+        
+        const docEl = document.createElement('div');
+        docEl.className = `p-3 border rounded-lg mb-2 cursor-pointer ${isSelected ? 'bg-blue-50 border-blue-300' : ''}`;
+        docEl.dataset.id = doc.id;
+        docEl.onclick = () => {
+          if (selectedDocsForChat.includes(doc.id)) {
+            selectedDocsForChat = selectedDocsForChat.filter(id => id !== doc.id);
+          } else {
+            selectedDocsForChat.push(doc.id);
+          }
+          docEl.classList.toggle('bg-blue-50');
+          docEl.classList.toggle('border-blue-300');
+          
+          // Update the checkbox too
+          const checkbox = docEl.querySelector('input[type="checkbox"]');
+          if (checkbox) checkbox.checked = selectedDocsForChat.includes(doc.id);
+        };
+        
+        const docHeader = document.createElement('div');
+        docHeader.className = 'flex items-center';
+        
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = isSelected;
+        checkbox.className = 'mr-3 h-5 w-5 text-blue-600 cursor-pointer';
+        checkbox.onchange = (e) => {
+          e.stopPropagation(); // Prevent triggering the parent's click event
+          if (e.target.checked) {
+            if (!selectedDocsForChat.includes(doc.id)) {
+              selectedDocsForChat.push(doc.id);
+              docEl.classList.add('bg-blue-50', 'border-blue-300');
+            }
+          } else {
+            selectedDocsForChat = selectedDocsForChat.filter(id => id !== doc.id);
+            docEl.classList.remove('bg-blue-50', 'border-blue-300');
+          }
+        };
+        
+        const docInfo = document.createElement('div');
+        docInfo.className = 'flex-1';
+        
+        const docName = document.createElement('div');
+        docName.className = 'font-medium';
+        docName.textContent = doc.name;
+        
+        const docType = document.createElement('div');
+        docType.className = 'text-xs text-gray-500';
+        docType.textContent = doc.type.toUpperCase();
+        
+        docInfo.appendChild(docName);
+        docInfo.appendChild(docType);
+        
+        docHeader.appendChild(checkbox);
+        docHeader.appendChild(docInfo);
+        docEl.appendChild(docHeader);
+        
+        modalDocsList.appendChild(docEl);
+      });
+      
+      docSelectionModal.classList.remove('hidden');
+    }
+
+    // Chat Management
+    async function openChat(id) {
+      try {
+        activeChatId = id;
+        const chat = await api('GET', `/api/chats/${id}`);
+        chatHeader.innerHTML = `<div class="font-medium text-lg">${chat.name}</div>`;
+        chatActions.classList.remove('hidden');
+        
+        messagesBox.innerHTML = '';
+        chat.messages.forEach(m => appendMessage(m));
+        
+        // Filter selected docs to only include those that still exist
+        selectedDocsForChat = chat.selected_docs || [];
+        
+        // Make sure we have the latest documents
+        await loadDocuments();
+        
+        // Filter out any document IDs that no longer exist
+        const existingDocIds = documents.map(d => d.id);
+        selectedDocsForChat = selectedDocsForChat.filter(id => existingDocIds.includes(id));
+        
+        messageInput.disabled = false;
+        sendBtn.disabled = false;
+        refreshChatList();
+        messageInput.focus();
+        
+        // Ensure we scroll to the bottom after opening a chat
+        scrollToBottom();
+      } catch (err) {
+        console.error('Failed to open chat:', err);
+      }
+    }
+    
+    // Fixed height message container with better scrolling
+    function appendMessage(message) {
+      const div = document.createElement('div');
+      div.className = message.role === 'user' ? 'flex justify-end mb-3' : 'flex justify-start mb-3';
+      
+      const msgContainer = document.createElement('div');
+      msgContainer.className = message.role === 'user' ? 'chat-message-user' : 'chat-message-bot';
+      msgContainer.innerHTML = formatMessageContent(message.content);
+      
+      // Add sources if available
+      if (message.sources && message.sources.length > 0) {
+        const sourcesDiv = document.createElement('div');
+        sourcesDiv.className = 'mt-1 flex flex-wrap';
+        
+        message.sources.forEach(sourceId => {
+          const doc = documents.find(d => d.id === sourceId);
+          if (doc) {
+            const sourceTag = document.createElement('span');
+            sourceTag.className = 'source-tag';
+            sourceTag.textContent = doc.name.length > 20 ? doc.name.substring(0, 18) + '...' : doc.name;
+            sourceTag.title = doc.name;
+            sourcesDiv.appendChild(sourceTag);
+          }
+        });
+        
+        // Only append sources div if there are any valid sources
+        if (sourcesDiv.children.length > 0) {
+          msgContainer.appendChild(sourcesDiv);
+        }
+      }
+      
+      div.appendChild(msgContainer);
+      messagesBox.appendChild(div);
+      
+      // Always scroll to the bottom when a new message is added
+      scrollToBottom();
+    }
+
+    // Helper function to scroll chat to bottom
+    function scrollToBottom() {
+      messagesBox.scrollTop = messagesBox.scrollHeight;
+    }
+
+    function formatMessageContent(content) {
+      // Convert URLs to links
+      return content.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" class="text-blue-600 hover:underline">$1</a>');
+    }
+
+    // Add this function for displaying upload errors
+    function showUploadError(message, details = null) {
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'fixed top-4 right-4 bg-red-600 text-white px-4 py-3 rounded shadow-lg z-50 max-w-md';
+        
+        const messageP = document.createElement('p');
+        messageP.textContent = message;
+        errorDiv.appendChild(messageP);
+        
+        if (details && details.length > 0) {
+            const detailsBtn = document.createElement('button');
+            detailsBtn.textContent = 'Show Details';
+            detailsBtn.className = 'bg-white text-red-600 px-2 py-1 rounded text-xs mt-2';
+            
+            const detailsList = document.createElement('ul');
+            detailsList.className = 'mt-2 text-sm hidden';
+            
+            details.forEach(detail => {
+                const li = document.createElement('li');
+                li.textContent = detail;
+                detailsList.appendChild(li);
+            });
+            
+            detailsBtn.onclick = () => {
+                detailsList.classList.toggle('hidden');
+                detailsBtn.textContent = detailsList.classList.contains('hidden') ? 'Show Details' : 'Hide Details';
+            };
+            
+            errorDiv.appendChild(detailsBtn);
+            errorDiv.appendChild(detailsList);
+        }
+        
+        document.body.appendChild(errorDiv);
+        
+        setTimeout(() => {
+            errorDiv.classList.add('opacity-0', 'transition-opacity', 'duration-500');
+            setTimeout(() => document.body.removeChild(errorDiv), 500);
+        }, 6000);
+    }
+
+    // Event Handlers
+    newChatBtn.onclick = async () => {
+      try {
+        const c = await api('POST', '/api/chats');
+        await openChat(c.id);
+      } catch (err) {
+        console.error('Failed to create chat:', err);
+      }
+    };
+
+    sendBtn.onclick = async () => {
+      const text = messageInput.value.trim();
+      if (!text || !activeChatId) return;
+      
+      // Disable input while processing
+      messageInput.disabled = true;
+      sendBtn.disabled = true;
+      
+      // Show user message immediately
+      appendMessage({
+        role: 'user',
+        content: text
+      });
+      
+      messageInput.value = '';
+      
+      // Add loading indicator
+      const loadingDiv = document.createElement('div');
+      loadingDiv.className = 'flex justify-start';
+      loadingDiv.innerHTML = `
+        <div class="chat-message-bot">
+          <div class="flex items-center">
+            <div class="loader"></div>
+            <span>Thinking...</span>
+          </div>
+        </div>
+      `;
+      messagesBox.appendChild(loadingDiv);
+      messagesBox.scrollTop = messagesBox.scrollHeight;
+      
+      try {
+        const response = await api('POST', `/api/chats/${activeChatId}/message`, {message: text});
+        
+        // Remove loading indicator
+        messagesBox.removeChild(loadingDiv);
+        
+        // Get updated chat to show sources
+        const updatedChat = await api('GET', `/api/chats/${activeChatId}`);
+        const lastMessage = updatedChat.messages[updatedChat.messages.length - 1];
+        appendMessage(lastMessage);
+      } catch (err) {
+        console.error('Failed to send message:', err);
+        
+        // Remove loading indicator
+        messagesBox.removeChild(loadingDiv);
+        
+        // Show error message
+        appendMessage({
+          role: 'bot',
+          content: 'Sorry, an error occurred while processing your message. Please try again.'
+        });
+      } finally {
+        messageInput.disabled = false;
+        sendBtn.disabled = false;
+        messageInput.focus();
+      }
+    };
+
+    // Handle Enter key in message input
+    messageInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (!sendBtn.disabled) {
+          sendBtn.click();
+        }
+      }
+    });
+
+    uploadBtn.onclick = async () => {
+      const files = fileInput.files;
+      const urls = urlInput.value;
+      
+      if (files.length === 0 && !urls.trim()) {
+        alert('Please select files or enter URLs');
+        return;
+      }
+      
+      // Check file types
+      const supportedExtensions = ['.txt', '.pdf', '.docx', '.doc', '.csv', '.json', '.md', '.html', '.htm'];
+      let unsupportedFiles = [];
+      
+      for (const file of files) {
+          const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+          if (!supportedExtensions.includes(ext)) {
+              unsupportedFiles.push(`${file.name} (${ext})`);
+          }
+      }
+      
+      if (unsupportedFiles.length > 0) {
+          showUploadError(
+              `${unsupportedFiles.length} unsupported file type(s) detected.`,
+              [`Supported formats: ${supportedExtensions.join(', ')}`, ...unsupportedFiles]
+          );
+          
+          if (unsupportedFiles.length === files.length) {
+              return; // Don't proceed if all files are unsupported
+          }
+      }
+      
+      const fd = new FormData();
+      for (const f of files) {
+          // Skip unsupported files
+          const ext = f.name.substring(f.name.lastIndexOf('.')).toLowerCase();
+          if (supportedExtensions.includes(ext)) {
+              fd.append('files', f);
+          }
+      }
+      fd.append('urls', urls);
+      
+      uploadStatus.innerHTML = '<span class="loader"></span> Uploading...';
+      
+      try {
+          const res = await fetch('/api/upload', {method: 'POST', body: fd}).then(r => r.json());
+          
+          if (res.success) {
+              if (res.chunks > 0) {
+                  uploadStatus.innerHTML = `<span class="text-green-600">✓</span> Ingested ${res.chunks} chunks from ${res.documents.length} document(s)`;
+                  
+                  if (res.warnings && res.warnings.length > 0) {
+                      // Show warnings but still indicate success
+                      showUploadError(`${res.warnings.length} warning(s) during upload`, res.warnings);
+                  }
+              } else {
+                  uploadStatus.innerHTML = `<span class="text-yellow-600">⚠️</span> Documents were saved but no content was extracted`;
+                  
+                  if (res.errors && res.errors.length > 0) {
+                      showUploadError('Failed to extract content', res.errors);
+                  }
+              }
+              fileInput.value = '';
+              urlInput.value = '';
+              await loadDocuments();
+          } else {
+              uploadStatus.innerHTML = `<span class="text-red-600">✗</span> ${res.message || 'Upload failed'}`;
+              
+              if (res.errors && res.errors.length > 0) {
+                  showUploadError(res.message || 'Upload failed', res.errors);
+              }
+          }
+      } catch (err) {
+          console.error('Upload error:', err);
+          uploadStatus.innerHTML = '<span class="text-red-600">✗</span> Upload failed. Check console for details.';
+      }
+    };
+
+    // Rename modal
+    renameChatBtn.onclick = () => {
+      if (!activeChatId) return;
+      
+      renameChatId = activeChatId;
+      const currentName = chatHeader.querySelector('div').textContent;
+      renameInput.value = currentName;
+      renameModal.classList.remove('hidden');
+      renameInput.focus();
+    };
+    
+    renameCancel.onclick = () => {
+      renameModal.classList.add('hidden');
+      renameChatId = null;
+    };
+    
+    renameConfirm.onclick = async () => {
+      const newName = renameInput.value.trim();
+      if (renameChatId && newName) {
+        try {
+          await api('POST', `/api/chats/${renameChatId}/rename`, {name: newName});
+          if (activeChatId === renameChatId) {
+            chatHeader.querySelector('div').textContent = newName;
+          }
+          renameModal.classList.add('hidden');
+          renameChatId = null;
+          refreshChatList();
+        } catch (err) {
+          console.error('Failed to rename chat:', err);
+        }
+      }
+    };
+
+    // Document selection for chat
+    chatDocsBtn.onclick = () => {
+      if (!activeChatId) return;
+      openDocSelectionModal();
+    };
+    
+    closeDocModal.onclick = () => {
+      docSelectionModal.classList.add('hidden');
+    };
+    
+    selectAllDocs.onclick = () => {
+      selectedDocsForChat = documents.map(d => d.id);
+      const checkboxes = modalDocsList.querySelectorAll('input[type="checkbox"]');
+      checkboxes.forEach(cb => cb.checked = true);
+      modalDocsList.querySelectorAll('div[data-id]').forEach(el => {
+        el.classList.add('bg-blue-50', 'border-blue-300');
+      });
+    };
+    
+    deselectAllDocs.onclick = () => {
+      selectedDocsForChat = [];
+      const checkboxes = modalDocsList.querySelectorAll('input[type="checkbox"]');
+      checkboxes.forEach(cb => cb.checked = false);
+      modalDocsList.querySelectorAll('div[data-id]').forEach(el => {
+        el.classList.remove('bg-blue-50', 'border-blue-300');
+      });
+    };
+    
+    applyDocSelection.onclick = async () => {
+      if (!activeChatId) return;
+      
+      try {
+        await api('POST', `/api/chats/${activeChatId}/documents`, {
+          doc_ids: selectedDocsForChat
+        });
+        docSelectionModal.classList.add('hidden');
+        
+        // Show confirmation to user
+        const confirmMsg = document.createElement('div');
+        confirmMsg.className = 'fixed bottom-4 right-4 bg-green-600 text-white px-4 py-2 rounded shadow-lg';
+        confirmMsg.textContent = selectedDocsForChat.length > 0 
+          ? `${selectedDocsForChat.length} documents selected for this chat` 
+          : 'No documents selected for this chat';
+        document.body.appendChild(confirmMsg);
+        setTimeout(() => {
+          document.body.removeChild(confirmMsg);
+        }, 3000);
+        
+      } catch (err) {
+        console.error('Failed to update chat documents:', err);
+      }
+    };
+
+    // Delete chat
+    deleteChatBtn.onclick = async () => {
+      if (!activeChatId) return;
+      
+      if (confirm('Are you sure you want to delete this chat? This action cannot be undone.')) {
+        try {
+          await api('DELETE', `/api/chats/${activeChatId}`);
+          activeChatId = null;
+          chatHeader.innerHTML = '<div class="font-medium text-lg">Select or create a chat</div>';
+          chatActions.classList.add('hidden');
+          messagesBox.innerHTML = '';
+          messageInput.disabled = true;
+          sendBtn.disabled = true;
+          refreshChatList();
+        } catch (err) {
+          console.error('Failed to delete chat:', err);
+        }
+      }
+    };
+
+    // Tab switching
+    chatsTabBtn.onclick = () => {
+      chatsTabBtn.classList.add('border-b-2', 'border-blue-500');
+      chatsTabBtn.classList.remove('text-gray-500');
+      docsTabBtn.classList.remove('border-b-2', 'border-blue-500');
+      docsTabBtn.classList.add('text-gray-500');
+      
+      chatsTabContent.classList.remove('hidden');
+      docsTabContent.classList.add('hidden');
+    };
+    
+    docsTabBtn.onclick = () => {
+      docsTabBtn.classList.add('border-b-2', 'border-blue-500');
+      docsTabBtn.classList.remove('text-gray-500');
+      chatsTabBtn.classList.remove('border-b-2', 'border-blue-500');
+      chatsTabBtn.classList.add('text-gray-500');
+      
+      docsTabContent.classList.remove('hidden');
+      chatsTabContent.classList.add('hidden');
+    };
+
+    // Responsive sidebar toggle
+    function closeSidebar() {
+      sidebar.classList.add('-translate-x-full');
+      sidebar.classList.remove('translate-x-0');
+    }
+    
+    function openSidebar() {
+      sidebar.classList.remove('-translate-x-full');
+      sidebar.classList.add('translate-x-0');
+    }
+    
+    sidebarToggle.onclick = () => {
+      if (sidebar.classList.contains('-translate-x-full')) {
+        openSidebar();
+      } else {
+        closeSidebar();
+      }
+    };
+    
+    // Close sidebar when clicking outside on mobile
+    document.addEventListener('click', function(e) {
+      if (window.innerWidth < 768) {
+        if (!sidebar.contains(e.target) && e.target !== sidebarToggle) {
+          closeSidebar();
+        }
+      }
+    });
+    
+    // Ensure proper sidebar state on resize
+    window.addEventListener('resize', function() {
+      if (window.innerWidth >= 768) {
+        openSidebar();
+      } else {
+        closeSidebar();
+      }
+    });
+    
+    // Close modal on outside click
+    renameModal.addEventListener('click', (e) => {
+      if (e.target === renameModal) {
+        renameModal.classList.add('hidden');
+        renameChatId = null;
+      }
+    });
+    
+    docSelectionModal.addEventListener('click', (e) => {
+      if (e.target === docSelectionModal) {
+        docSelectionModal.classList.add('hidden');
+      }
+    });
+    
+    // Initialize the app
+    initialize();
+  </script>
+</body>
+</html>
